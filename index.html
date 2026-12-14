@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>動態安全稽核 Motion Safety Auditor</title>
+<style>
+:root{--bg:#16121f;--panel:#211a30;--panel2:#2c2342;--ink:#f2eefb;--mut:#b3a8cc;--acc:#b388ff;--acc2:#69f0ae;--bad:#ff8080;--warn:#ffd166;--line:#3d3159}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,"Noto Sans TC","PingFang TC",sans-serif;background:linear-gradient(160deg,#16121f,#241a3d);color:var(--ink)}
+header{padding:20px 16px 6px;max-width:1100px;margin:auto}h1{margin:0;font-size:clamp(24px,5vw,38px)}h1 span{color:var(--acc);font-size:.55em;display:block;letter-spacing:.08em}
+.sub{color:var(--mut);max-width:820px;line-height:1.6}
+main{max-width:1100px;margin:auto;padding:12px 16px 30px;display:grid;gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px}
+.card h2{margin:0 0 10px;font-size:18px}.hint{color:var(--mut);font-size:13px;line-height:1.6}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+label{font-size:13px;color:var(--mut)}input[type=range]{accent-color:var(--acc);vertical-align:middle}
+select{background:#120d1e;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:7px}
+button{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:9px 14px;cursor:pointer}
+button.primary{background:var(--acc);color:#1d0b38;font-weight:700;border:none}
+.anim{border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px;background:#1a1429}
+.anim.sel{border-color:var(--acc)}
+.anim h3{margin:0 0 8px;font-size:16px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.sliders{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px 18px}
+.sliders label{display:block}.sliders b{color:var(--ink)}
+.meter{height:14px;background:#120d1e;border-radius:7px;overflow:hidden;margin:8px 0 4px}
+.meter i{display:block;height:100%;transition:width .3s}
+.tag{display:inline-block;border-radius:6px;padding:1px 8px;font-size:12px;font-weight:700}
+.tag.low{background:#17402c;color:#9df0c2}.tag.med{background:#4d3d12;color:#ffe1a1}
+.tag.high{background:#5a2a12;color:#ffc4a1}.tag.crit{background:#5a1622;color:#ffb3c0}
+ul.issues{margin:8px 0 0;padding-left:20px;font-size:13px;line-height:1.7;color:var(--mut)}
+ul.issues b{color:var(--ink)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.stat{background:#120d1e;border:1px solid var(--line);border-radius:12px;padding:10px}.stat b{font-size:22px;display:block;color:var(--acc)}.stat span{font-size:12px;color:var(--mut)}
+#stage{position:relative;height:220px;background:repeating-linear-gradient(0deg,#191230 0 27px,#201740 27px 28px),repeating-linear-gradient(90deg,#191230 0 27px,#201740 27px 28px);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+#box{position:absolute;left:50%;top:50%;width:110px;height:74px;margin:-37px 0 0 -55px;border-radius:14px;background:linear-gradient(135deg,var(--acc),#6a4fd0);display:flex;align-items:center;justify-content:center;font-weight:800;color:#fff;will-change:transform,opacity}
+pre{background:#120d1e;border:1px solid var(--line);border-radius:12px;padding:12px;overflow:auto;font-size:12px;line-height:1.65;max-height:340px}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left}th{color:var(--mut)}
+footer{max-width:1100px;margin:auto;padding:0 16px 28px;color:var(--mut);font-size:12px;line-height:1.7}
+@media (prefers-reduced-motion: reduce){.meter i{transition:none}}
+</style>
+</head>
+<body>
+<header>
+<h1>動態安全稽核<span>MOTION SAFETY AUDITOR</span></h1>
+<p class="sub">大面積平移、視差（parallax）、縮放與旋轉可能誘發前庭不適（暈眩、噁心）。WCAG 2.3.3 要求：由互動觸發的動態應可被停用（除非為必要功能）。本工具以教學模型量化每段動畫的風險，並自動產生 <b>prefers-reduced-motion</b> 降級版本。</p>
+</header>
+<main>
+<section class="card">
+<h2>① 待稽核動畫（範例清單，參數可調整）</h2>
+<div id="animList"></div>
+<div class="row">
+<label>新增類型 <select id="newType">
+<option value="translate">平移 translate</option><option value="parallax">視差 parallax</option>
+<option value="zoom">縮放 zoom</option><option value="rotate">旋轉 rotate</option>
+<option value="oscillate">往復振盪 oscillate</option><option value="flash">閃爍 flash</option>
+<option value="fade">淡入淡出 fade</option></select></label>
+<button id="addBtn">＋ 新增動畫</button>
+<button id="resetBtn">重設範例</button>
+</div>
+</section>
+
+<section class="card">
+<h2>② 稽核總覽</h2>
+<div class="stats">
+<div class="stat"><b id="stGrade">—</b><span>整體等級</span></div>
+<div class="stat"><b id="stWorst">—</b><span>最高風險分數</span></div>
+<div class="stat"><b id="stCount">—</b><span>高風險以上動畫</span></div>
+<div class="stat"><b id="stCrit">—</b><span>WCAG 硬性違規</span></div>
+</div>
+<p class="hint">評分模型（教學模型，0–100）：依動畫類型給基礎權重，再疊加位移幅度、佔據畫面比例、速度、振盪頻率（接近 0.2–0.5 Hz 的大位移往復運動在文獻中較易誘發不適）、縮放倍率與旋轉角度等因素。每秒閃爍超過 3 次直接判為重大違規（WCAG 2.3.1）。分數僅供設計討論，非醫學量測。</p>
+<div id="auditTable"></div>
+</section>
+
+<section class="card">
+<h2>③ 預覽（點選上方動畫卡片切換）</h2>
+<div class="row" style="margin-bottom:10px">
+<button id="playOrig" class="primary">▶ 播放原始版</button>
+<button id="playReduced">▶ 播放降級版</button>
+<button id="stopBtn">■ 停止</button>
+<span class="hint" id="previewMsg">尚未播放。注意：若你對動態敏感，請只播放降級版。</span>
+</div>
+<div id="stage"><div id="box">預覽</div></div>
+</section>
+
+<section class="card">
+<h2>④ 自動產生的 reduced-motion 版本</h2>
+<p class="hint">降級策略：移除平移／視差／旋轉／振盪／閃爍，縮放改為淡入淡出，位移上限 8px、時長縮短並改為單次播放；同時輸出可直接貼上的 CSS。</p>
+<div id="reducedTable"></div>
+<pre id="cssOut"></pre>
+<button id="copyBtn">複製 CSS</button> <span class="hint" id="copyMsg"></span>
+</section>
+</main>
+<footer>
+<p>免責聲明：本頁為非營利教育用途之教學示範，風險評分為示意／教學模型，<b>非醫療建議</b>，不能取代前庭功能評估或專業無障礙稽核。WCAG 條文引用為摘要說明，正式規範請以 W3C 原文為準。若動畫造成不適，請立即停止觀看並啟用系統的「減少動態」設定。</p>
+</footer>
+<script>
+"use strict";
+/* ---------- 風險模型（教學模型） ---------- */
+var TYPE_BASE={fade:2,translate:18,parallax:30,zoom:26,rotate:24,oscillate:28,flash:20};
+var TYPE_LABEL={fade:"淡入淡出",translate:"平移",parallax:"視差",zoom:"縮放",rotate:"旋轉",oscillate:"往復振盪",flash:"閃爍"};
+function clamp(x,a,b){return Math.max(a,Math.min(b,x));}
+/* anim: {name,type,amplitude(px),area(%畫面),duration(s),freq(Hz振盪),scale(倍率),angle(deg),flashes(/s),autoplay,essential} */
+function riskScore(a){
+  var s=TYPE_BASE[a.type]!=null?TYPE_BASE[a.type]:15;
+  var reasons=[];
+  if(a.type!=="fade"){
+    var ampScore=clamp((a.amplitude||0)/600,0,1)*26;
+    s+=ampScore;
+    if((a.amplitude||0)>=200)reasons.push("大位移 "+a.amplitude+"px：視野中大面積移動是前庭刺激主因");
+    var areaScore=clamp((a.area||0)/100,0,1)*20;
+    s+=areaScore;
+    if((a.area||0)>=50)reasons.push("佔畫面 "+a.area+"%：周邊視野被帶動，易產生自我運動錯覺");
+  }
+  if(a.type==="parallax"&&(a.amplitude||0)>40)reasons.push("多層視差造成背景與前景速度不一致（WCAG 2.3.3 常見問題）");
+  if(a.type==="zoom"&&(a.scale||1)>1.15){s+=clamp(((a.scale-1)/1)*22,0,22);reasons.push("縮放倍率 "+a.scale+"×：模擬朝向/遠離觀察者的運動");}
+  if(a.type==="rotate"&&(a.angle||0)>15){s+=clamp((a.angle/180)*20,0,20);reasons.push("旋轉 "+a.angle+"°：與頭部傾斜訊號衝突");}
+  if(a.type==="oscillate"||a.type==="translate"){
+    var f=a.freq||0;
+    if(f>0){
+      /* 0.2–0.5Hz 大位移往復運動權重最高（教學模型） */
+      var band=Math.exp(-Math.pow((f-0.35)/0.3,2));
+      s+=band*clamp((a.amplitude||0)/300,0,1)*16;
+      if(f>=0.15&&f<=0.6&&(a.amplitude||0)>=80)reasons.push("振盪頻率 "+f+"Hz 落在較易誘發不適的區間（教學模型）");
+    }
+  }
+  var speed=(a.duration>0)?(a.amplitude||0)/a.duration:0;
+  if(speed>600){s+=clamp((speed-600)/1200,0,1)*10;reasons.push("移動速度約 "+Math.round(speed)+"px/s 偏高");}
+  if(a.autoplay&&a.duration>5){s+=6;reasons.push("自動播放超過 5 秒且無暫停機制（WCAG 2.2.2）");}
+  var critical=false;
+  if((a.flashes||0)>3){s=100;critical=true;reasons.push("每秒閃爍 "+a.flashes+" 次 > 3 次：違反 WCAG 2.3.1（光敏性癲癇風險）");}
+  else if((a.flashes||0)>0){s+=(a.flashes)*7;reasons.push("含閃爍 "+a.flashes+" 次/秒，應避免大面積高對比閃爍");}
+  if(a.essential)s*=0.55; /* 必要功能動態在 2.3.3 有例外，但仍建議降級 */
+  s=clamp(Math.round(s*10)/10,0,100);
+  var level=critical?"crit":s>=65?"high":s>=35?"med":"low";
+  return {score:s,level:level,critical:critical,reasons:reasons,speed:Math.round(speed)};
+}
+function levelLabel(l){return {low:"低風險",med:"中風險",high:"高風險",crit:"重大違規"}[l]||l;}
+function audit(list){
+  var items=list.map(function(a){var r=riskScore(a);return {anim:a,score:r.score,level:r.level,critical:r.critical,reasons:r.reasons};});
+  var worst=items.reduce(function(m,i){return Math.max(m,i.score);},0);
+  var crit=items.filter(function(i){return i.critical;}).length;
+  var high=items.filter(function(i){return i.score>=65;}).length;
+  var grade=crit>0?"F（有重大違規）":worst>=65?"D":worst>=45?"C":worst>=25?"B":"A";
+  return {items:items,worst:worst,criticalCount:crit,highCount:high,grade:grade};
+}
+/* 降級版：保留資訊傳達，移除前庭刺激 */
+function reducedVersion(a){
+  var r=Object.assign({},a);
+  r.name=a.name+"（降級）";
+  if(a.type==="fade"){r.amplitude=0;}
+  else if(a.type==="flash"){r.type="fade";r.flashes=0;r.amplitude=0;}
+  else if(a.type==="zoom"||a.type==="rotate"||a.type==="parallax"||a.type==="oscillate"){
+    r.type="fade";r.amplitude=0;r.scale=1;r.angle=0;r.freq=0;
+  }else{ /* translate：只留微位移 */
+    r.amplitude=Math.min(a.amplitude||0,8);
+  }
+  r.flashes=0;
+  r.duration=Math.min(a.duration||0.3,0.4);
+  r.autoplay=false;
+  r.reduced=true;
+  return r;
+}
+function slug(name,i){return "anim-"+(i+1);}
+function generateCSS(list){
+  var lines=[];
+  lines.push("/* 原始動畫（示意） */");
+  list.forEach(function(a,i){
+    var c=slug(a.name,i);
+    lines.push("."+c+"{animation:"+c+"-kf "+(a.duration||1)+"s ease both;}");
+    var from="opacity:0",to="opacity:1";
+    if(a.type==="translate"||a.type==="parallax"||a.type==="oscillate")from="transform:translateX("+(-(a.amplitude||0))+"px);opacity:0";
+    if(a.type==="zoom")from="transform:scale("+(a.scale||1)+");opacity:0";
+    if(a.type==="rotate")from="transform:rotate("+(-(a.angle||0))+"deg);opacity:0";
+    lines.push("@keyframes "+c+"-kf{from{"+from+"}to{"+to+"}}");
+  });
+  lines.push("");
+  lines.push("/* WCAG 2.3.3：尊重使用者的減少動態偏好（自動產生） */");
+  lines.push("@media (prefers-reduced-motion: reduce){");
+  list.forEach(function(a,i){
+    var c=slug(a.name,i),r=reducedVersion(a);
+    if(r.type==="fade"){
+      lines.push("  ."+c+"{animation:"+c+"-reduced "+r.duration+"s ease both;}");
+      lines.push("  @keyframes "+c+"-reduced{from{opacity:0}to{opacity:1}}");
+    }else{
+      lines.push("  ."+c+"{animation:"+c+"-reduced "+r.duration+"s ease both;}");
+      lines.push("  @keyframes "+c+"-reduced{from{transform:translateX("+(-r.amplitude)+"px);opacity:0}to{transform:none;opacity:1}}");
+    }
+  });
+  lines.push("  *,*::before,*::after{animation-iteration-count:1 !important;scroll-behavior:auto !important;}");
+  lines.push("}");
+  return lines.join("\n");
+}
+
+/* ---------- UI ---------- */
+var DEFAULT_ANIMS=[
+ {name:"首頁 Hero 視差背景",type:"parallax",amplitude:320,area:100,duration:6,freq:0,scale:1,angle:0,flashes:0,autoplay:true,essential:false},
+ {name:"卡片進場滑入",type:"translate",amplitude:60,area:18,duration:0.5,freq:0,scale:1,angle:0,flashes:0,autoplay:false,essential:false},
+ {name:"產品圖放大檢視",type:"zoom",amplitude:0,area:55,duration:0.8,freq:0,scale:1.8,angle:0,flashes:0,autoplay:false,essential:false},
+ {name:"載入中旋轉圖示",type:"rotate",amplitude:0,area:4,duration:1.2,freq:0,scale:1,angle:360,flashes:0,autoplay:true,essential:true},
+ {name:"促銷橫幅閃爍",type:"flash",amplitude:0,area:30,duration:2,freq:0,scale:1,angle:0,flashes:4,autoplay:true,essential:false},
+ {name:"通知淡入",type:"fade",amplitude:0,area:12,duration:0.3,freq:0,scale:1,angle:0,flashes:0,autoplay:false,essential:false}
+];
+var anims=JSON.parse(JSON.stringify(DEFAULT_ANIMS));
+var selected=0;
+var FIELDS=[
+ ["amplitude","位移幅度 px",0,800,10],["area","佔畫面 %",0,100,1],
+ ["duration","時長 s",0.1,10,0.1],["freq","振盪頻率 Hz",0,2,0.05],
+ ["scale","縮放倍率 ×",1,3,0.1],["angle","旋轉角度 °",0,360,5],
+ ["flashes","閃爍 次/秒",0,10,0.5]
+];
+function meterColor(level){return {low:"var(--acc2)",med:"var(--warn)",high:"#ff9e64",crit:"var(--bad)"}[level];}
+function render(){
+  var list=document.getElementById("animList");list.innerHTML="";
+  anims.forEach(function(a,i){
+    var r=riskScore(a);
+    var div=document.createElement("div");div.className="anim"+(i===selected?" sel":"");
+    var sliders=FIELDS.map(function(f){
+      return "<label>"+f[1]+" <b>"+a[f[0]]+"</b><br><input type='range' data-i='"+i+"' data-k='"+f[0]+
+        "' min='"+f[2]+"' max='"+f[3]+"' step='"+f[4]+"' value='"+a[f[0]]+"'></label>";
+    }).join("");
+    div.innerHTML="<h3><span>"+escapeHtml(a.name)+" <span class='hint'>（"+TYPE_LABEL[a.type]+"）</span></span>"+
+      "<span><span class='tag "+r.level+"'>"+levelLabel(r.level)+" "+r.score+"</span> "+
+      "<button data-del='"+i+"'>刪除</button></span></h3>"+
+      "<div class='meter'><i style='width:"+r.score+"%;background:"+meterColor(r.level)+"'></i></div>"+
+      "<div class='sliders'>"+sliders+"</div>"+
+      "<label><input type='checkbox' data-i='"+i+"' data-k='autoplay' "+(a.autoplay?"checked":"")+"> 自動播放</label> "+
+      "<label><input type='checkbox' data-i='"+i+"' data-k='essential' "+(a.essential?"checked":"")+"> 必要功能（2.3.3 例外）</label>"+
+      (r.reasons.length?"<ul class='issues'>"+r.reasons.map(function(x){return "<li>"+escapeHtml(x)+"</li>";}).join("")+"</ul>":
+        "<p class='hint'>未偵測到明顯前庭風險因子。</p>");
+    div.addEventListener("click",function(e){if(e.target.tagName!=="INPUT"&&e.target.tagName!=="BUTTON"){selected=i;render();}});
+    list.appendChild(div);
+  });
+  list.querySelectorAll("input[type=range]").forEach(function(inp){
+    inp.addEventListener("input",function(){
+      anims[+inp.getAttribute("data-i")][inp.getAttribute("data-k")]=+inp.value;render();
+    });
+  });
+  list.querySelectorAll("input[type=checkbox]").forEach(function(inp){
+    inp.addEventListener("change",function(){
+      anims[+inp.getAttribute("data-i")][inp.getAttribute("data-k")]=inp.checked;render();
+    });
+  });
+  list.querySelectorAll("[data-del]").forEach(function(btn){
+    btn.addEventListener("click",function(){
+      anims.splice(+btn.getAttribute("data-del"),1);
+      if(selected>=anims.length)selected=Math.max(0,anims.length-1);
+      render();
+    });
+  });
+  var au=audit(anims);
+  document.getElementById("stGrade").textContent=au.grade;
+  document.getElementById("stWorst").textContent=au.worst;
+  document.getElementById("stCount").textContent=au.highCount;
+  document.getElementById("stCrit").textContent=au.criticalCount;
+  document.getElementById("auditTable").innerHTML="<table><tr><th>動畫</th><th>類型</th><th>風險</th><th>等級</th><th>主要問題</th></tr>"+
+    au.items.map(function(it){return "<tr><td>"+escapeHtml(it.anim.name)+"</td><td>"+TYPE_LABEL[it.anim.type]+
+      "</td><td>"+it.score+"</td><td><span class='tag "+it.level+"'>"+levelLabel(it.level)+"</span></td><td>"+
+      (it.reasons.length?escapeHtml(it.reasons[0]):"—")+"</td></tr>";}).join("")+"</table>";
+  document.getElementById("reducedTable").innerHTML="<table><tr><th>動畫</th><th>原始風險</th><th>降級策略</th><th>降級後風險</th></tr>"+
+    anims.map(function(a){
+      var r=reducedVersion(a);
+      var strat=r.type==="fade"?"改為淡入淡出（"+r.duration+"s）":"微位移 ≤8px＋淡入";
+      return "<tr><td>"+escapeHtml(a.name)+"</td><td>"+riskScore(a).score+"</td><td>"+strat+"</td><td>"+riskScore(r).score+"</td></tr>";
+    }).join("")+"</table>";
+  document.getElementById("cssOut").textContent=generateCSS(anims);
+}
+function escapeHtml(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
+
+/* 預覽：requestAnimationFrame，若環境不支援則靜默 */
+var rafId=null;
+function stopPreview(){
+  if(rafId&&typeof cancelAnimationFrame==="function")cancelAnimationFrame(rafId);
+  rafId=null;
+  var box=document.getElementById("box");
+  box.style.transform="";box.style.opacity="1";
+}
+function playPreview(useReduced){
+  stopPreview();
+  if(!anims.length)return;
+  var a=useReduced?reducedVersion(anims[selected]):anims[selected];
+  var box=document.getElementById("box");
+  document.getElementById("previewMsg").textContent="播放中："+a.name+"（"+TYPE_LABEL[a.type]+"）";
+  if(typeof requestAnimationFrame!=="function")return;
+  var dur=Math.max(0.2,a.duration||1)*1000,t0=null;
+  function frame(ts){
+    if(t0===null)t0=ts;
+    var p=((ts-t0)%(dur*2))/dur; if(p>1)p=2-p; /* 來回播放方便觀察 */
+    var e=p*p*(3-2*p);
+    var tr="",op=1;
+    if(a.type==="translate"||a.type==="parallax")tr="translateX("+(-(a.amplitude||0)/2+(a.amplitude||0)*e)+"px)";
+    else if(a.type==="oscillate")tr="translateX("+Math.sin(e*Math.PI*2)*(a.amplitude||0)/2+"px)";
+    else if(a.type==="zoom")tr="scale("+(1+((a.scale||1)-1)*e)+")";
+    else if(a.type==="rotate")tr="rotate("+((a.angle||0)*e)+"deg)";
+    else if(a.type==="flash")op=(Math.floor((ts-t0)/1000*(a.flashes||1)*2)%2)?0.15:1;
+    else op=0.15+0.85*e;
+    box.style.transform=tr;box.style.opacity=String(op);
+    rafId=requestAnimationFrame(frame);
+  }
+  rafId=requestAnimationFrame(frame);
+}
+document.getElementById("playOrig").addEventListener("click",function(){playPreview(false);});
+document.getElementById("playReduced").addEventListener("click",function(){playPreview(true);});
+document.getElementById("stopBtn").addEventListener("click",function(){
+  stopPreview();document.getElementById("previewMsg").textContent="已停止。";
+});
+document.getElementById("addBtn").addEventListener("click",function(){
+  var t=document.getElementById("newType").value;
+  anims.push({name:"自訂"+TYPE_LABEL[t]+"動畫 "+(anims.length+1),type:t,amplitude:120,area:30,
+    duration:1,freq:t==="oscillate"?0.35:0,scale:t==="zoom"?1.6:1,angle:t==="rotate"?90:0,
+    flashes:t==="flash"?2:0,autoplay:false,essential:false});
+  selected=anims.length-1;render();
+});
+document.getElementById("resetBtn").addEventListener("click",function(){
+  anims=JSON.parse(JSON.stringify(DEFAULT_ANIMS));selected=0;stopPreview();render();
+});
+document.getElementById("copyBtn").addEventListener("click",function(){
+  var t=document.getElementById("cssOut").textContent;
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(t).then(function(){document.getElementById("copyMsg").textContent="已複製";},
+      function(){document.getElementById("copyMsg").textContent="複製失敗，請手動選取";});
+  }else document.getElementById("copyMsg").textContent="此環境不支援自動複製，請手動選取";
+});
+render();
+
+window.__app={riskScore:riskScore,audit:audit,reducedVersion:reducedVersion,generateCSS:generateCSS,
+  levelLabel:levelLabel,DEFAULT_ANIMS:DEFAULT_ANIMS,
+  get anims(){return anims;},render:render};
+</script>
+</body>
+</html>
